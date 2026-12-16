@@ -192,6 +192,25 @@ def test_rate_limit_waits_as_long_as_the_provider_says(monkeypatch):
             raise RateLimitError("429")
         return "ok"
     assert llm._with_retries(flaky) == "ok" and waits == [37.0]
+    Response.headers = {"retry-after": "1.4"}  # Groq's estimates were often too short
+    assert llm._backoff_s(RateLimitError(), 1) == llm.MIN_RATE_LIMIT_WAIT_S
+    Response.headers = {"retry-after": "37"}
     assert llm._backoff_s(RateLimitError(), 1) == 37.0
     Response.headers = {"retry-after": "900"}
     assert llm._backoff_s(RateLimitError(), 1) == llm.MAX_RATE_LIMIT_WAIT_S  # capped
+
+
+
+def test_numeric_input_value_is_accepted(discover):
+    """Seen with Groq: the deposit always came as a number, and a string-only schema was rejected."""
+    from src.agent.tools import DefineTask, InputDef, tool_specs, TASK_TOOLS
+    assert InputDef(name="initial_deposit", type="currency", value=75.0).value == "75"
+    assert InputDef(name="amount", type="currency", value=12.5).value == "12.5"
+    schema = json.dumps(tool_specs(TASK_TOOLS))
+    assert '"number"' in schema  # the provider is told a number is fine
+    goal = "Open a Money Market account for member 23457 with an initial deposit of $75.00"
+    calls = json.loads(json.dumps(load_mock(goal).calls))
+    deposit = next(i for i in calls[0]["args"]["inputs"] if i["name"] == "initial_deposit")
+    deposit["value"] = 75.0  # what the real model sends
+    task = DefineTask.model_validate(calls[0]["args"])
+    assert next(i for i in task.inputs if i.name == "initial_deposit").value == "75"

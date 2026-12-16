@@ -7,6 +7,21 @@ same live browser and hands it back. A fake legacy bank app (`bank_app/`) is the
 
 Design and trade-offs: [REPORT.md](REPORT.md). Real runs: [evidence/](evidence/README.md).
 
+![Replay demo](media/demo.gif)
+
+## Results
+
+All results are on the simulated bank app (`bank_app/`). Real runs are in [evidence/](evidence/README.md).
+
+- **No LLM at replay:** the replay engine imports no LLM code, checked by tests (`tests/test_architecture.py`,
+  `tests/test_replay.py`). Every result records what the LLM was used for (`llm_used_for`).
+- **Error handling:** replays separate business outcomes (member not found), recoverable faults (popup, slow
+  page) and hard failures (server error), each shown in `evidence/`.
+- **Fault recovery:** injected popups and slow pages are recovered, a renamed element is found through a backup
+  locator, and a stale step can be repaired by bounded LLM recovery (`evidence/ask_llm_recovery/`).
+- **Safety:** no member data or credentials in logs, results or traces, checked by `tests/test_no_leaks.py`.
+- **Tests:** 211 tests, none of which call an LLM.
+
 ## Setup (macOS, Python 3.11+)
 
 ```bash

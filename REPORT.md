@@ -1,7 +1,7 @@
 # Report
 
 The model discovers, the recipe becomes the capability, and deterministic replay is how an agent invokes it.
-Everything below is built and tested (208 tests) unless marked as design or listed under Cuts.
+Everything below is built and tested (211 tests) unless marked as design or listed under Cuts.
 
 ## Architecture
 
@@ -79,6 +79,15 @@ change in a new version without changing the contract.
   through the gate, risky clicks blocked, typing limited to this run's inputs. It ends when the step's own
   action succeeds (with Groq, a model asked to declare success kept repeating a correct action), and replay
   re-verifies the step. Never for known bad states or irreversible steps; the recipe file is never changed.
+- Benchmark (October 2026, private copy of the bank, three tasks, mock and real Groq model, 3 learning runs
+  per task and model). Learning: 18/18 runs produced a recipe that worked on its first replay with new inputs
+  and no edits. Replay: 126/126 correct, including 12 business outcomes. No LLM at replay: 0 calls across
+  151 replays, counted at the HTTP layer and by a tripwire on every LLM client, checked with a positive
+  control. Faults: 13/13 recovered (5 popups, 2 slow pages, 3 renamed primary locators via backup locators,
+  3 fully stale locators via bounded LLM recovery in 1 action each), and 2/2 server errors reported as hard
+  failures. Speed: median replay was 15 to 18x faster than median learning on the same task, excluding Groq
+  rate-limit waits (up to 125x including them). Small samples, one app, one model; the script was a one-off
+  run and is not in the repo.
 
 ## Heterogeneity & multi-tenant
 
@@ -138,5 +147,7 @@ change in a new version without changing the contract.
 - Not built: a web API for the catalog, redaction of screenshots and traces. Anthropic and OpenAI clients are
   untested.
 - Fixed after the real runs: under-declared inputs (an amount stored as a fixed value and logged unmasked),
-  Groq rejecting tool calls server-side, LLM calls without a timeout, traces capturing the password.
+  Groq rejecting tool calls server-side, LLM calls without a timeout, traces capturing the password. The
+  benchmark then exposed three more, which raised real-model learning from 4/9 to 9/9: rate-limit retries that
+  gave up too early, a recorder check that refused valid recipes, and numeric input values the provider rejected.
 - Next: tenant overlays with drift monitoring, a desktop surface on UI Automation, redaction, canary replays.

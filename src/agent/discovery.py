@@ -183,6 +183,8 @@ class Discovery:
             try:
                 return self._validated_task(self.llm.decide(prompts.SYSTEM, prompt, tool_specs(TASK_TOOLS)))
             except (LLMError, ValueError) as e:  # pydantic's ValidationError is a ValueError
+                if isinstance(e, LLMError) and str(e).startswith("RateLimitError"):
+                    raise  # the provider is busy, the model made no mistake: nothing to feed back
                 self.session.logger.log("discover", "task_rejected", self.session.control, action="define_task",
                                         reason=str(e)[:300], data={"attempt": attempt})
                 prompt = (prompts.TASK_PROMPT.format(goal=self.goal)

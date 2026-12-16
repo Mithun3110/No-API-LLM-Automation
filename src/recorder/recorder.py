@@ -188,7 +188,10 @@ class _Builder:
         Non-sensitive values (e.g. account_type "Money Market") can legitimately appear in the
         recipe, for example in that input's own pattern.
         """
-        sensitive_inputs = [i.value for i in self.task.inputs if i.sensitive]
+        # Only inputs the steps use: an unused input is dropped and never stored, so its value
+        # occurring in a name or label is not a leak (seen: the model declared account_type =
+        # "savings" for a balance lookup, and "savings" is part of the recipe's own id).
+        sensitive_inputs = [i.value for i in self.task.inputs if i.sensitive and i.name in self.used_inputs]
         sensitive_outputs = {o.name for o in self.task.outputs if o.sensitive}
         extracted = [s.extracted for s in self.result.steps
                      if s.extracted and s.args.get("output") in sensitive_outputs]

@@ -17,11 +17,13 @@ from src.models.settings import Settings
 
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 PROVIDERS = ("groq", "openai", "anthropic")
-MAX_API_ATTEMPTS = 3  # transient API errors (rate limit, timeout) are retried a few times
+MAX_API_ATTEMPTS = 3        # transient API errors (timeout, connection) are retried a few times
+MAX_RATE_LIMIT_ATTEMPTS = 6  # a tokens-per-minute limit can need several waits in a row
 # Per request. The SDK default is 600 s with 2 hidden retries: a hung request looked like a frozen
 # run for up to 30 minutes. Retries are done by _with_retries instead, where they are visible.
 REQUEST_TIMEOUT_S = 60
 RATE_LIMIT_WAIT_S = 20        # when the provider does not say how long to wait
+MIN_RATE_LIMIT_WAIT_S = 5
 MAX_RATE_LIMIT_WAIT_S = 60    # a per-minute limit has reset by then
 
 
@@ -42,8 +44,10 @@ class LLMClient(Protocol):
 
 
 def _with_retries(call):
-    """Retry transient failures with a short backoff. Anything else is raised as LLMError."""
-    for attempt in range(1, MAX_API_ATTEMPTS + 1):
+    """Retry transient failures with a backoff. Anything else is raised as LLMError."""
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             return call()
         except Exception as e:  # SDK errors differ per provider; classify by name
@@ -52,7 +56,8 @@ def _with_retries(call):
             # Groq rejects a tool call whose arguments break the schema. The model's output
             # varies between calls, so asking again usually works.
             transient = transient or "tool call validation failed" in str(e).lower()
-            if not transient or attempt == MAX_API_ATTEMPTS:
+            limit = MAX_RATE_LIMIT_ATTEMPTS if type(e).__name__ == "RateLimitError" else MAX_API_ATTEMPTS
+            if not transient or attempt >= limit:
                 raise LLMError(f"{type(e).__name__}: {str(e)[:300]}") from e
             time.sleep(_backoff_s(e, attempt))
 
@@ -66,7 +71,9 @@ def _backoff_s(error: Exception, attempt: int) -> float:
             wait = float(headers.get("retry-after", RATE_LIMIT_WAIT_S))
         except ValueError:
             wait = RATE_LIMIT_WAIT_S
-        wait = min(max(wait, 1), MAX_RATE_LIMIT_WAIT_S)
+        # At least MIN_RATE_LIMIT_WAIT_S: the provider's estimate was often too short (seen with Groq:
+        # "try again in 1.4s", then refused again because the per-minute window was still full).
+        wait = min(max(wait, MIN_RATE_LIMIT_WAIT_S), MAX_RATE_LIMIT_WAIT_S)
         print(f"  [llm] rate limit reached, waiting {wait:.0f} s before retrying")
         return wait
     return 2 * attempt

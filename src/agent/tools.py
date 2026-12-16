@@ -7,7 +7,7 @@ Each action tool maps to exactly one session Action, which then passes the safet
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from src.handoff import Action
 from src.models.common import StrictModel, ValueType
@@ -23,9 +23,18 @@ class InputDef(StrictModel):
     name: str = Field(pattern=NAME, description="snake_case name, e.g. member_id")
     description: str = ""
     type: ValueType
-    value: str = Field(description="the value for THIS run, copied exactly from the goal")
+    # A number is accepted and turned into text: models send amounts as numbers (75 for "$75.00"),
+    # and a schema that insists on a string gets the call rejected by the provider, every time.
+    value: str | int | float = Field(description="the value for THIS run, copied exactly from the goal")
     pattern: str | None = Field(default=None, description="regex the value must match, e.g. ^\\d{5}$")
     sensitive: bool = Field(default=True, description="true for member IDs, names, phones, amounts, addresses")
+
+    @field_validator("value")
+    @classmethod
+    def value_as_text(cls, v: str | int | float) -> str:
+        if isinstance(v, float) and v.is_integer():
+            return str(int(v))  # 75.0 -> "75", which appears in "$75.00"
+        return str(v)
 
 
 class OutputDef(StrictModel):

@@ -148,3 +148,12 @@ def test_goal_values_the_model_forgot_become_inputs(discover_and_record):
         [s.value for s in r.steps if s.value])
     log = next((saved.path.parent.parent / "runs").glob(f"{r.provenance.recorded_from_run}/log.jsonl")).read_text()
     assert "15.00" not in log  # masked before the typing action was logged
+
+
+def test_unused_input_value_in_a_name_is_not_a_leak(discover_and_record):
+    """Seen with the real model: account_type = "savings" declared for a balance lookup, never used.
+    "savings" is part of the recipe's own id; that must not block saving."""
+    calls = json.loads(json.dumps(load_mock(LOOKUP).calls))
+    calls[0]["args"]["inputs"].append({"name": "account_type", "type": "string", "value": "savings"})
+    _, saved = discover_and_record(LOOKUP, llm=MockLLM(calls))
+    assert list(saved.recipe.inputs) == ["member_id"] and "12345" not in saved.path.read_text()
